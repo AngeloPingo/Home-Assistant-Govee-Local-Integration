@@ -8,7 +8,7 @@ import logging
 from bleak import BleakClient, BleakError
 from govee_local_api.message import PtRealMessage
 
-from .scene_codec import scene_code_frames
+from .scene_codec import scene_activation_opcode, scene_code_frames
 
 from .const import GOVEE_BLE_CHAR_UUID, GOVEE_BLE_SERVICE_UUID
 
@@ -47,9 +47,14 @@ def encode_scene_code_packets(
     scene_param: bytes = b"",
     *,
     type_byte: int = 0x02,
+    sku: str | None = None,
+    scene_type: int = 0,
 ) -> list[bytes]:
     """BLE frames for a Govee scene-library entry (same encoding as LAN ptReal)."""
-    frames = scene_code_frames(scene_code, scene_param, type_byte=type_byte)
+    mode_op = scene_activation_opcode(scene_type or type_byte, sku=sku)
+    frames = scene_code_frames(
+        scene_code, scene_param, type_byte=type_byte, mode_op=mode_op
+    )
     return [
         PtRealMessage._with_checksum(frame)  # noqa: SLF001
         for frame in frames
@@ -97,9 +102,17 @@ class GoveeBleClient:
         scene_param: bytes = b"",
         *,
         type_byte: int = 0x02,
+        sku: str | None = None,
+        scene_type: int = 0,
     ) -> None:
         await self.async_send_packets(
-            encode_scene_code_packets(scene_code, scene_param, type_byte=type_byte)
+            encode_scene_code_packets(
+                scene_code,
+                scene_param,
+                type_byte=type_byte,
+                sku=sku,
+                scene_type=scene_type,
+            )
         )
 
     async def async_disconnect(self) -> None:

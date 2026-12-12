@@ -30,7 +30,7 @@ from .const import (
     DOMAIN,
     SCAN_INTERVAL,
 )
-from .scene_codec import scene_code_frames, scene_type_byte
+from .scene_codec import scene_activation_opcode, scene_code_frames, scene_type_byte
 from .scenes import LibraryScene, SceneLibraryCache
 
 _LOGGER = logging.getLogger(__name__)
@@ -257,7 +257,11 @@ class GoveeLocalApiCoordinator(DataUpdateCoordinator[list[GoveeDevice]]):
             mac = await self.async_resolve_ble_address(device)
             assert mac is not None
             await (await self._async_get_ble_client(mac)).async_set_scene_code(
-                scene_code, scene_param, type_byte=type_byte
+                scene_code,
+                scene_param,
+                type_byte=type_byte,
+                sku=device.sku,
+                scene_type=scene_type,
             )
             return
         if (
@@ -266,21 +270,25 @@ class GoveeLocalApiCoordinator(DataUpdateCoordinator[list[GoveeDevice]]):
         ):
             _LOGGER.warning("Scenes are not supported by device %s", device.sku)
             return
-        frames = scene_code_frames(scene_code, scene_param, type_byte=type_byte)
+        mode_op = scene_activation_opcode(scene_type, sku=device.sku)
+        frames = scene_code_frames(
+            scene_code,
+            scene_param,
+            type_byte=type_byte,
+            mode_op=mode_op,
+        )
         _LOGGER.debug(
-            "Library scene on %s: code=%s type_byte=0x%02x param_len=%d frames=%d",
+            "Library scene on %s: code=%s type_byte=0x%02x mode_op=0x%02x param_len=%d frames=%d",
             device.sku,
             scene_code,
             type_byte,
+            mode_op,
             len(scene_param),
             len(frames),
         )
-        if device.sku.upper() == "H6841":
-            for frame in frames:
-                self._controller._send_message(PtRealMessage([frame]), device)  # noqa: SLF001
-                await asyncio.sleep(0.04)
-        else:
-            self._controller._send_message(PtRealMessage(frames), device)  # noqa: SLF001
+        # H6841 parametric scenes need every a3 line + activation in one ptReal
+        # array; one frame per UDP message drops the upload buffer on device.
+        self._controller._send_message(PtRealMessage(frames), device)  # noqa: SLF001
 
     @property
     def devices(self) -> list[GoveeDevice]:

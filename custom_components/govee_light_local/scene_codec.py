@@ -5,11 +5,23 @@ from __future__ import annotations
 FRAME_PAYLOAD_SIZE = 19  # 20-byte BLE/LAN frame minus XOR checksum
 
 
+def scene_activation_opcode(scene_type: int, *, sku: str | None = None) -> int:
+    """Third byte of the trailing ``33 05 XX <code>`` scene-select frame."""
+    if sku and sku.upper() == "H6841":
+        # Cone tree: simple scenes (Rainbow/Meteor) and library blobs both use 0x04
+        # on LAN; 0x0a is for other sceneType-5 SKUs (e.g. H6052), not H6841.
+        return 0x04
+    if (scene_type & 0xFF) == 5:
+        return 0x0A
+    return 0x04
+
+
 def scene_code_frames(
     scene_code: int,
     scene_param: bytes = b"",
     *,
     type_byte: int = 0x02,
+    mode_op: int | None = None,
 ) -> list[bytes]:
     """Build 19-byte ptReal payloads for a Govee app scene library entry.
 
@@ -43,10 +55,9 @@ def scene_code_frames(
             for offset in range(0, len(stream), FRAME_PAYLOAD_SIZE)
         )
 
-    # sceneType 5 (cone trees / H6841): activation opcode 0x0a, not 0x04 (see H6052 in
-    # justabaka/govee-lan-scene-command-generator model_specific_parameters.json).
-    mode_op = 0x0A if (type_byte & 0xFF) == 5 else 0x04
-    activation = bytes([0x33, 0x05, mode_op]) + scene_code.to_bytes(2, "little")
+    if mode_op is None:
+        mode_op = scene_activation_opcode(type_byte)
+    activation = bytes([0x33, 0x05, mode_op & 0xFF]) + scene_code.to_bytes(2, "little")
     frames.append(activation.ljust(FRAME_PAYLOAD_SIZE, b"\x00"))
     return frames
 
