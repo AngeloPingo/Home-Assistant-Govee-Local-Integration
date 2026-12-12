@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import logging
 
 from bleak import BleakClient, BleakError
-from govee_local_api.message import PtRealMessage, SceneCodeMessage
+from govee_local_api.message import PtRealMessage
+
+from .scene_codec import scene_code_frames
 
 from .const import GOVEE_BLE_CHAR_UUID, GOVEE_BLE_SERVICE_UUID
 
@@ -41,15 +42,18 @@ def encode_rgb(red: int, green: int, blue: int) -> bytes:
     return _checksum_packet(rgb)
 
 
-def encode_scene_code_packets(scene_code: int, scene_param: bytes = b"") -> list[bytes]:
+def encode_scene_code_packets(
+    scene_code: int,
+    scene_param: bytes = b"",
+    *,
+    type_byte: int = 0x02,
+) -> list[bytes]:
     """BLE frames for a Govee scene-library entry (same encoding as LAN ptReal)."""
-    message = SceneCodeMessage(scene_code, scene_param)
-    raw_frames: list[bytes] = []
-    commands = message.data.get("command") or []
-    for encoded in commands:
-        frame = base64.b64decode(encoded)
-        raw_frames.append(frame)
-    return raw_frames
+    frames = scene_code_frames(scene_code, scene_param, type_byte=type_byte)
+    return [
+        PtRealMessage._with_checksum(frame)  # noqa: SLF001
+        for frame in frames
+    ]
 
 
 class GoveeBleClient:
@@ -88,9 +92,15 @@ class GoveeBleClient:
         await self.async_send_packets([encode_rgb(red, green, blue)])
 
     async def async_set_scene_code(
-        self, scene_code: int, scene_param: bytes = b""
+        self,
+        scene_code: int,
+        scene_param: bytes = b"",
+        *,
+        type_byte: int = 0x02,
     ) -> None:
-        await self.async_send_packets(encode_scene_code_packets(scene_code, scene_param))
+        await self.async_send_packets(
+            encode_scene_code_packets(scene_code, scene_param, type_byte=type_byte)
+        )
 
     async def async_disconnect(self) -> None:
         async with self._lock:

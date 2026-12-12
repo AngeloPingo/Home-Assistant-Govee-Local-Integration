@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, override
 
@@ -168,25 +169,11 @@ class GoveeLight(CoordinatorEntity[GoveeLocalApiCoordinator], LightEntity):
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the device on."""
-        if LightServiceArgument.BRIGHTNESS in kwargs:
-            brightness: int = int(
-                (float(kwargs[LightServiceArgument.BRIGHTNESS]) / 255.0) * 100.0
-            )
-            await self.coordinator.set_brightness(self._device, brightness)
+        brightness_kw = kwargs.get(LightServiceArgument.BRIGHTNESS)
+        effect_applied = False
+        is_h6841 = self._device.sku.upper() == "H6841"
 
-        if LightServiceArgument.RGB_COLOR in kwargs:
-            self._attr_color_mode = ColorMode.RGB
-            self._attr_effect = None
-            self._last_color_state = None
-            red, green, blue = kwargs[LightServiceArgument.RGB_COLOR]
-            await self.coordinator.set_rgb_color(self._device, red, green, blue)
-        elif LightServiceArgument.COLOR_TEMP_KELVIN in kwargs:
-            self._attr_color_mode = ColorMode.COLOR_TEMP
-            self._attr_effect = None
-            self._last_color_state = None
-            temperature: float = kwargs[LightServiceArgument.COLOR_TEMP_KELVIN]
-            await self.coordinator.set_temperature(self._device, int(temperature))
-        elif LightServiceArgument.EFFECT in kwargs:
+        if LightServiceArgument.EFFECT in kwargs:
             effect = kwargs[LightServiceArgument.EFFECT]
             if effect and self._attr_effect_list and effect in self._attr_effect_list:
                 if effect == _NONE_SCENE:
@@ -200,17 +187,41 @@ class GoveeLight(CoordinatorEntity[GoveeLocalApiCoordinator], LightEntity):
                             self._device,
                             library_scene.code,
                             library_scene.param,
+                            library_scene.scene_type,
                         )
+                        effect_applied = True
                     elif self._use_firmware_scenes:
                         await self.coordinator.set_scene(self._device, effect)
+                        effect_applied = True
                     else:
                         _LOGGER.warning(
                             "Effect %r not found in library for %s",
                             effect,
                             self._device.sku,
                         )
+        elif LightServiceArgument.RGB_COLOR in kwargs:
+            self._attr_color_mode = ColorMode.RGB
+            self._attr_effect = None
+            self._last_color_state = None
+            red, green, blue = kwargs[LightServiceArgument.RGB_COLOR]
+            await self.coordinator.set_rgb_color(self._device, red, green, blue)
+        elif LightServiceArgument.COLOR_TEMP_KELVIN in kwargs:
+            self._attr_color_mode = ColorMode.COLOR_TEMP
+            self._attr_effect = None
+            self._last_color_state = None
+            temperature: float = kwargs[LightServiceArgument.COLOR_TEMP_KELVIN]
+            await self.coordinator.set_temperature(self._device, int(temperature))
 
-        if not self.is_on or not kwargs:
+        if effect_applied:
+            await asyncio.sleep(0.05)
+            await self.coordinator.turn_on(self._device)
+
+        # H6841: LAN brightness after ptReal drops scene mode → solid RGB (often red).
+        if brightness_kw is not None and not (is_h6841 and effect_applied):
+            brightness = int((float(brightness_kw) / 255.0) * 100.0)
+            await self.coordinator.set_brightness(self._device, brightness)
+
+        if not effect_applied and (not self.is_on or not kwargs):
             await self.coordinator.turn_on(self._device)
 
         self.async_write_ha_state()

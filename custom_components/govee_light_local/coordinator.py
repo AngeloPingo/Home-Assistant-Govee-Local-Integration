@@ -8,7 +8,8 @@ from datetime import datetime
 import logging
 from typing import override
 
-from govee_local_api import GoveeController, GoveeDevice
+from govee_local_api import GoveeController, GoveeDevice, GoveeLightFeatures
+from govee_local_api.message import PtRealMessage
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -29,6 +30,7 @@ from .const import (
     DOMAIN,
     SCAN_INTERVAL,
 )
+from .scene_codec import scene_code_frames, scene_type_byte
 from .scenes import LibraryScene, SceneLibraryCache
 
 _LOGGER = logging.getLogger(__name__)
@@ -243,17 +245,38 @@ class GoveeLocalApiCoordinator(DataUpdateCoordinator[list[GoveeDevice]]):
         await device.set_scene(scene)
 
     async def set_scene_code(
-        self, device: GoveeDevice, scene_code: int, scene_param: bytes = b""
+        self,
+        device: GoveeDevice,
+        scene_code: int,
+        scene_param: bytes = b"",
+        scene_type: int = 0,
     ) -> None:
         """Set scene from Govee app library."""
+        type_byte = scene_type_byte(scene_type, bool(scene_param))
         if await self.should_use_ble(device):
             mac = await self.async_resolve_ble_address(device)
             assert mac is not None
             await (await self._async_get_ble_client(mac)).async_set_scene_code(
-                scene_code, scene_param
+                scene_code, scene_param, type_byte=type_byte
             )
             return
-        await device.set_scene_code(scene_code, scene_param)
+        if (
+            not device.capabilities
+            or device.capabilities.features & GoveeLightFeatures.SCENES == 0
+        ):
+            _LOGGER.warning("Scenes are not supported by device %s", device.sku)
+            return
+        frames = scene_code_frames(scene_code, scene_param, type_byte=type_byte)
+        message = PtRealMessage(frames)
+        _LOGGER.debug(
+            "Library scene on %s: code=%s type_byte=0x%02x param_len=%d frames=%d",
+            device.sku,
+            scene_code,
+            type_byte,
+            len(scene_param),
+            len(frames),
+        )
+        self._controller._send_message(message, device)  # noqa: SLF001
 
     @property
     def devices(self) -> list[GoveeDevice]:

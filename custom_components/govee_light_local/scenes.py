@@ -33,6 +33,34 @@ class LibraryScene:
     name: str
     code: int
     param: bytes
+    scene_type: int = 0
+
+
+def _library_scene_to_store(scene: LibraryScene) -> dict[str, Any]:
+    return {
+        "name": scene.name,
+        "code": scene.code,
+        "param_b64": base64.b64encode(scene.param).decode("ascii"),
+        "scene_type": scene.scene_type,
+    }
+
+
+def _library_scene_from_store(data: dict[str, Any]) -> LibraryScene | None:
+    name = data.get("name")
+    code = data.get("code")
+    if not name or code is None:
+        return None
+    param_b64 = data.get("param_b64", "")
+    try:
+        param = base64.b64decode(param_b64) if param_b64 else b""
+    except (ValueError, TypeError):
+        param = b""
+    return LibraryScene(
+        name=name,
+        code=int(code),
+        param=param,
+        scene_type=int(data.get("scene_type", 0)),
+    )
 
 
 def _parse_library_payload(data: dict[str, Any]) -> list[LibraryScene]:
@@ -48,7 +76,9 @@ def _parse_library_payload(data: dict[str, Any]) -> list[LibraryScene]:
                 code = scene.get("sceneCode")
                 if code is None:
                     continue
-                scenes.append(LibraryScene(name=name, code=int(code), param=b""))
+                scenes.append(
+                    LibraryScene(name=name, code=int(code), param=b"", scene_type=0)
+                )
                 continue
             effect = effects[0]
             code = effect.get("sceneCode")
@@ -60,7 +90,15 @@ def _parse_library_payload(data: dict[str, Any]) -> list[LibraryScene]:
             except (ValueError, TypeError):
                 _LOGGER.debug("Invalid scenceParam for scene %s, using empty", name)
                 param = b""
-            scenes.append(LibraryScene(name=name, code=int(code), param=param))
+            scene_type = int(effect.get("sceneType") or 0)
+            scenes.append(
+                LibraryScene(
+                    name=name,
+                    code=int(code),
+                    param=param,
+                    scene_type=scene_type,
+                )
+            )
     return scenes
 
 
@@ -72,19 +110,29 @@ class SceneLibraryCache:
         self._store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._memory: dict[str, list[LibraryScene]] | None = None
 
+    def _entry_scenes(self, entry: dict[str, Any]) -> list[LibraryScene]:
+        raw = entry.get("scenes") or []
+        scenes: list[LibraryScene] = []
+        for item in raw:
+            if isinstance(item, LibraryScene):
+                scenes.append(item)
+            elif isinstance(item, dict) and (parsed := _library_scene_from_store(item)):
+                scenes.append(parsed)
+        return scenes
+
     async def async_get_scenes(self, sku: str) -> list[LibraryScene]:
         """Return library scenes for SKU, fetching when missing or stale."""
         sku = sku.upper()
         await self._async_load()
         entry = (self._memory or {}).get(sku)
         if entry and not self._is_stale(entry):
-            return entry["scenes"]
+            return self._entry_scenes(entry)
 
         scenes = await self._async_fetch(sku)
         if scenes:
             await self._async_save_entry(sku, scenes)
         elif entry:
-            return entry["scenes"]
+            return self._entry_scenes(entry)
         return scenes
 
     def _is_stale(self, entry: dict[str, Any]) -> bool:
@@ -109,7 +157,7 @@ class SceneLibraryCache:
         assert self._memory is not None
         self._memory[sku] = {
             "fetched": dt_util.utcnow().isoformat(),
-            "scenes": scenes,
+            "scenes": [_library_scene_to_store(scene) for scene in scenes],
         }
         await self._store.async_save(self._memory)
 
