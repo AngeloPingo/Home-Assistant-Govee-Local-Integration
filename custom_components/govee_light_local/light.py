@@ -182,6 +182,10 @@ class GoveeLight(CoordinatorEntity[GoveeLocalApiCoordinator], LightEntity):
                 else:
                     self._attr_effect = effect
                     self._save_last_color_state()
+                    # H6841: JSON "turn" after ptReal exits scene mode → animation unchanged.
+                    if is_h6841 and not self.is_on:
+                        await self.coordinator.turn_on(self._device)
+                        await asyncio.sleep(0.15)
                     if library_scene := self._library_scenes.get(effect):
                         await self.coordinator.set_scene_code(
                             self._device,
@@ -212,7 +216,7 @@ class GoveeLight(CoordinatorEntity[GoveeLocalApiCoordinator], LightEntity):
             temperature: float = kwargs[LightServiceArgument.COLOR_TEMP_KELVIN]
             await self.coordinator.set_temperature(self._device, int(temperature))
 
-        if effect_applied:
+        if effect_applied and not is_h6841:
             await asyncio.sleep(0.05)
             await self.coordinator.turn_on(self._device)
 

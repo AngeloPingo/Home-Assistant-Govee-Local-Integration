@@ -43,7 +43,10 @@ def scene_code_frames(
             for offset in range(0, len(stream), FRAME_PAYLOAD_SIZE)
         )
 
-    activation = b"\x33\x05\x04" + scene_code.to_bytes(2, "little")
+    # sceneType 5 (cone trees / H6841): activation opcode 0x0a, not 0x04 (see H6052 in
+    # justabaka/govee-lan-scene-command-generator model_specific_parameters.json).
+    mode_op = 0x0A if (type_byte & 0xFF) == 5 else 0x04
+    activation = bytes([0x33, 0x05, mode_op]) + scene_code.to_bytes(2, "little")
     frames.append(activation.ljust(FRAME_PAYLOAD_SIZE, b"\x00"))
     return frames
 

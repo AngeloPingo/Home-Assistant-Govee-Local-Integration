@@ -267,7 +267,6 @@ class GoveeLocalApiCoordinator(DataUpdateCoordinator[list[GoveeDevice]]):
             _LOGGER.warning("Scenes are not supported by device %s", device.sku)
             return
         frames = scene_code_frames(scene_code, scene_param, type_byte=type_byte)
-        message = PtRealMessage(frames)
         _LOGGER.debug(
             "Library scene on %s: code=%s type_byte=0x%02x param_len=%d frames=%d",
             device.sku,
@@ -276,7 +275,12 @@ class GoveeLocalApiCoordinator(DataUpdateCoordinator[list[GoveeDevice]]):
             len(scene_param),
             len(frames),
         )
-        self._controller._send_message(message, device)  # noqa: SLF001
+        if device.sku.upper() == "H6841":
+            for frame in frames:
+                self._controller._send_message(PtRealMessage([frame]), device)  # noqa: SLF001
+                await asyncio.sleep(0.04)
+        else:
+            self._controller._send_message(PtRealMessage(frames), device)  # noqa: SLF001
 
     @property
     def devices(self) -> list[GoveeDevice]:
