@@ -62,8 +62,28 @@ def scene_code_frames(
     return frames
 
 
-def scene_type_byte(scene_type: int, has_param: bool) -> int:
-    """Pick the framing byte for a library scene."""
+def prepare_scene_param(
+    scene_param: bytes, *, sku: str | None = None, scene_type: int = 0
+) -> bytes:
+    """Return ``scenceParam`` bytes as the device expects in ``a3`` upload frames."""
+    if not scene_param:
+        return b""
+    # H6841 type-5 blobs from the catalog already carry a ``50`` wrapper; LAN/BLE
+    # framing still uses the govee2mqtt ``0x02`` line prefix (see wez/govee2mqtt
+    # SetSceneCode::encode). No strip/transform is known-good for H6841 yet.
+    return scene_param
+
+
+def scene_type_byte(
+    scene_type: int, has_param: bool, *, sku: str | None = None
+) -> int:
+    """Pick the byte after ``a3 00 01 <line_count>`` for param uploads."""
+    if not has_param:
+        return 0x00
+    if sku and sku.upper() == "H6841":
+        # Never use catalog sceneType (5) here — only 0x02 matches govee2mqtt / BLE
+        # golden vectors; 0x05 silences uploads on the cone tree.
+        return 0x02
     if scene_type > 0:
         return scene_type
-    return 0x02 if has_param else 0x00
+    return 0x02

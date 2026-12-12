@@ -30,7 +30,12 @@ from .const import (
     DOMAIN,
     SCAN_INTERVAL,
 )
-from .scene_codec import scene_activation_opcode, scene_code_frames, scene_type_byte
+from .scene_codec import (
+    prepare_scene_param,
+    scene_activation_opcode,
+    scene_code_frames,
+    scene_type_byte,
+)
 from .scenes import LibraryScene, SceneLibraryCache
 
 _LOGGER = logging.getLogger(__name__)
@@ -252,7 +257,12 @@ class GoveeLocalApiCoordinator(DataUpdateCoordinator[list[GoveeDevice]]):
         scene_type: int = 0,
     ) -> None:
         """Set scene from Govee app library."""
-        type_byte = scene_type_byte(scene_type, bool(scene_param))
+        scene_param = prepare_scene_param(
+            scene_param, sku=device.sku, scene_type=scene_type
+        )
+        type_byte = scene_type_byte(
+            scene_type, bool(scene_param), sku=device.sku
+        )
         if await self.should_use_ble(device):
             mac = await self.async_resolve_ble_address(device)
             assert mac is not None
@@ -277,17 +287,28 @@ class GoveeLocalApiCoordinator(DataUpdateCoordinator[list[GoveeDevice]]):
             type_byte=type_byte,
             mode_op=mode_op,
         )
-        _LOGGER.debug(
-            "Library scene on %s: code=%s type_byte=0x%02x mode_op=0x%02x param_len=%d frames=%d",
+        is_h6841 = device.sku.upper() == "H6841"
+        _LOGGER.info(
+            "Library scene on %s: code=%s scene_type=%s type_byte=0x%02x mode_op=0x%02x "
+            "param_len=%d frames=%d first=%s last=%s",
             device.sku,
             scene_code,
+            scene_type,
             type_byte,
             mode_op,
             len(scene_param),
             len(frames),
+            frames[0].hex() if frames else "",
+            frames[-1].hex() if frames else "",
         )
-        # H6841 parametric scenes need every a3 line + activation in one ptReal
-        # array; one frame per UDP message drops the upload buffer on device.
+        # H6841 parametric: all a3 lines + activation in one ptReal, or upload then
+        # activate after a short gap if the device dropped combined batches.
+        if is_h6841 and len(frames) > 1:
+            upload, activation = frames[:-1], [frames[-1]]
+            self._controller._send_message(PtRealMessage(upload), device)  # noqa: SLF001
+            await asyncio.sleep(0.12)
+            self._controller._send_message(PtRealMessage(activation), device)  # noqa: SLF001
+            return
         self._controller._send_message(PtRealMessage(frames), device)  # noqa: SLF001
 
     @property
