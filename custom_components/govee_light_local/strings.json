@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "confirm": {
+        "description": "Confirm setup"
+      }
+    }
+  },
+  "entity": {
+    "light": {
+      "govee_light": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "none": "None"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "bind_failed": {
+      "message": "Could not listen for Govee devices: {error}"
+    },
+    "no_devices_found": {
+      "message": "No devices found on the network"
+    },
+    "no_listening_addresses": {
+      "message": "No enabled network adapter has an IPv4 address to listen on"
+    },
+    "no_live_endpoints": {
+      "message": "Lost every network listener, reloading"
+    },
+    "port_in_use": {
+      "message": "Port {port} is already in use"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "entity": {
+    "light": {
+      "govee_light": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "none": "mdi:star-off",
+              "rainbow": "mdi:looks"
+            }
+          }
+        }
+      }
+    }
+  }
+}

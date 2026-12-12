@@ -1,0 +1,13 @@
+{
+  "domain": "govee_light_local",
+  "name": "Govee lights local (Enhanced)",
+  "codeowners": ["@AngeloPingo"],
+  "config_flow": true,
+  "dependencies": ["network"],
+  "documentation": "https://github.com/AngeloPingo/Home-Assistant-Govee-Local-Integration",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/AngeloPingo/Home-Assistant-Govee-Local-Integration/issues",
+  "requirements": ["govee-local-api==3.3.1", "bleak>=0.22.0"],
+  "version": "2026.12.0"
+}
